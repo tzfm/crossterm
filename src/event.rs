@@ -52,6 +52,7 @@
 //!             Event::FocusGained => println!("FocusGained"),
 //!             Event::FocusLost => println!("FocusLost"),
 //!             Event::Key(event) => println!("{:?}", event),
+//!             Event::KeyWithText { key, text } => println!("{key:?} {text:?}"),
 //!             Event::Mouse(event) => println!("{:?}", event),
 //!             #[cfg(feature = "bracketed-paste")]
 //!             Event::Paste(data) => println!("{:?}", data),
@@ -94,6 +95,7 @@
 //!                 Event::FocusGained => println!("FocusGained"),
 //!                 Event::FocusLost => println!("FocusLost"),
 //!                 Event::Key(event) => println!("{:?}", event),
+//!                 Event::KeyWithText { key, text } => println!("{key:?} {text:?}"),
 //!                 Event::Mouse(event) => println!("{:?}", event),
 //!                 #[cfg(feature = "bracketed-paste")]
 //!                 Event::Paste(data) => println!("Pasted {:?}", data),
@@ -359,6 +361,8 @@ pub enum Event {
     FocusLost,
     /// A single key event with additional pressed modifiers.
     Key(KeyEvent),
+    /// A key and the text it produced with [`KeyboardEnhancementFlags::REPORT_ASSOCIATED_TEXT`] enabled.
+    KeyWithText { key: KeyEvent, text: String },
     /// A single mouse event with additional pressed modifiers.
     Mouse(MouseEvent),
     /// A string that was pasted into the terminal. Only emitted if bracketed paste has been
@@ -374,7 +378,6 @@ impl_is_variant! {
     Event {
         FocusGained => is_focus_gained,
         FocusLost => is_focus_lost,
-        Key(..) => is_key,
         Mouse(..) => is_mouse,
         #[cfg(feature = "bracketed-paste")]
         Paste(..) => is_paste,
@@ -383,6 +386,13 @@ impl_is_variant! {
 }
 
 impl Event {
+    /// Returns true for a key event with or without associated text.
+    #[inline]
+    #[must_use]
+    pub const fn is_key(&self) -> bool {
+        self.as_key_event().is_some()
+    }
+
     /// Returns `true` if the event is a key press event.
     ///
     /// This is useful for waiting for any key press event, regardless of the key that was pressed.
@@ -403,37 +413,19 @@ impl Event {
     /// ```
     #[inline]
     pub fn is_key_press(&self) -> bool {
-        matches!(
-            self,
-            Event::Key(KeyEvent {
-                kind: KeyEventKind::Press,
-                ..
-            })
-        )
+        self.as_key_press_event().is_some()
     }
 
     /// Returns `true` if the event is a key release event.
     #[inline]
     pub fn is_key_release(&self) -> bool {
-        matches!(
-            self,
-            Event::Key(KeyEvent {
-                kind: KeyEventKind::Release,
-                ..
-            })
-        )
+        self.as_key_release_event().is_some()
     }
 
     /// Returns `true` if the event is a key repeat event.
     #[inline]
     pub fn is_key_repeat(&self) -> bool {
-        matches!(
-            self,
-            Event::Key(KeyEvent {
-                kind: KeyEventKind::Repeat,
-                ..
-            })
-        )
+        self.as_key_repeat_event().is_some()
     }
 
     /// Returns the key event if the event is a key event, otherwise `None`.
@@ -454,9 +446,9 @@ impl Event {
     /// # std::io::Result::Ok(())
     /// ```
     #[inline]
-    pub fn as_key_event(&self) -> Option<KeyEvent> {
+    pub const fn as_key_event(&self) -> Option<KeyEvent> {
         match self {
-            Event::Key(event) => Some(*event),
+            Event::Key(event) | Event::KeyWithText { key: event, .. } => Some(*event),
             _ => None,
         }
     }
@@ -482,28 +474,22 @@ impl Event {
     /// }
     #[inline]
     pub fn as_key_press_event(&self) -> Option<KeyEvent> {
-        match self {
-            Event::Key(event) if self.is_key_press() => Some(*event),
-            _ => None,
-        }
+        self.as_key_event()
+            .filter(|key| key.kind == KeyEventKind::Press)
     }
 
     /// Returns an Option containing the `KeyEvent` if the event is a key release event.
     #[inline]
     pub fn as_key_release_event(&self) -> Option<KeyEvent> {
-        match self {
-            Event::Key(event) if self.is_key_release() => Some(*event),
-            _ => None,
-        }
+        self.as_key_event()
+            .filter(|key| key.kind == KeyEventKind::Release)
     }
 
     /// Returns an Option containing the `KeyEvent` if the event is a key repeat event.
     #[inline]
     pub fn as_key_repeat_event(&self) -> Option<KeyEvent> {
-        match self {
-            Event::Key(event) if self.is_key_repeat() => Some(*event),
-            _ => None,
-        }
+        self.as_key_event()
+            .filter(|key| key.kind == KeyEventKind::Repeat)
     }
 
     /// Returns the mouse event if the event is a mouse event, otherwise `None`.
@@ -650,6 +636,14 @@ mod tests {
         assert!(!event.is_key_release());
         assert!(!event.is_key_repeat());
         assert!(!event.is_focus_gained());
+
+        let key = KeyEvent::new(KeyCode::Char('4'), KeyModifiers::ALT);
+        let event = Event::KeyWithText {
+            key,
+            text: "$".into(),
+        };
+        assert!(event.is_key());
+        assert_eq!(event.as_key_press_event(), Some(key));
 
         let event = Event::Key(ESC_RELEASED);
         assert!(event.is_key());
