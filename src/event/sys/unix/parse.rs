@@ -722,12 +722,9 @@ pub(crate) fn parse_csi_rxvt_mouse(buffer: &[u8]) -> io::Result<Option<InternalE
     let cx = next_parsed::<u16>(&mut split)?.saturating_sub(1);
     let cy = next_parsed::<u16>(&mut split)?.saturating_sub(1);
 
-    Ok(Some(InternalEvent::Event(Event::Mouse(MouseEvent {
-        kind,
-        column: cx,
-        row: cy,
-        modifiers,
-    }))))
+    Ok(Some(InternalEvent::Event(Event::Mouse(MouseEvent::new(
+        kind, cx, cy, modifiers,
+    )))))
 }
 
 pub(crate) fn parse_csi_normal_mouse(buffer: &[u8]) -> io::Result<Option<InternalEvent>> {
@@ -752,12 +749,9 @@ pub(crate) fn parse_csi_normal_mouse(buffer: &[u8]) -> io::Result<Option<Interna
     let cx = u16::from(buffer[4].saturating_sub(33));
     let cy = u16::from(buffer[5].saturating_sub(33));
 
-    Ok(Some(InternalEvent::Event(Event::Mouse(MouseEvent {
-        kind,
-        column: cx,
-        row: cy,
-        modifiers,
-    }))))
+    Ok(Some(InternalEvent::Event(Event::Mouse(MouseEvent::new(
+        kind, cx, cy, modifiers,
+    )))))
 }
 
 pub(crate) fn parse_csi_sgr_mouse(buffer: &[u8]) -> io::Result<Option<InternalEvent>> {
@@ -797,12 +791,9 @@ pub(crate) fn parse_csi_sgr_mouse(buffer: &[u8]) -> io::Result<Option<InternalEv
         kind
     };
 
-    Ok(Some(InternalEvent::Event(Event::Mouse(MouseEvent {
-        kind,
-        column: cx,
-        row: cy,
-        modifiers,
-    }))))
+    Ok(Some(InternalEvent::Event(Event::Mouse(MouseEvent::new(
+        kind, cx, cy, modifiers,
+    )))))
 }
 
 /// Cb is the byte of a mouse input that contains the button being used, the key modifiers being
