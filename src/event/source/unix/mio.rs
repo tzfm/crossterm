@@ -94,6 +94,8 @@ impl EventSource for UnixInternalEventSource {
             for token in self.events.iter().map(|x| x.token()) {
                 match token {
                     TTY_TOKEN => {
+                        // A resize may already be queued in this batch.
+                        let queued_before = self.parser.internal_events.len();
                         loop {
                             match self.tty_fd.read(&mut self.tty_buffer) {
                                 Ok(read_count) => {
@@ -117,17 +119,18 @@ impl EventSource for UnixInternalEventSource {
                                 }
                             };
 
-                            if let Some(event) = self.parser.next() {
-                                return Ok(Some(event));
+                            // Another read can block with VMIN=1. Finish the other tokens first.
+                            if self.parser.internal_events.len() > queued_before {
+                                break;
                             }
                         }
                     }
                     SIGNAL_TOKEN => {
                         if self.signals.pending().next() == Some(signal_hook::consts::SIGWINCH) {
                             let new_size = crate::terminal::size()?;
-                            return Ok(Some(InternalEvent::Event(Event::Resize(
-                                new_size.0, new_size.1,
-                            ))));
+                            self.parser.internal_events.push_back(InternalEvent::Event(
+                                Event::Resize(new_size.0, new_size.1),
+                            ));
                         }
                     }
                     #[cfg(feature = "event-stream")]
@@ -139,6 +142,11 @@ impl EventSource for UnixInternalEventSource {
                     }
                     _ => unreachable!("Synchronize Evented handle registration & token handling"),
                 }
+            }
+
+            // Return one event and leave the rest for the next call.
+            if let Some(event) = self.parser.next() {
+                return Ok(Some(event));
             }
 
             // Processing above can take some time, check if timeout expired
